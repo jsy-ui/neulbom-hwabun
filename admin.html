@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>늘봄화분 | 사장님 재고 & 예약 관리</title>
+  <script src="https://unpkg.com/@tailwindcss/browser@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+    body {
+      font-family: 'Pretendard', sans-serif;
+      background-color: #FAF8F5;
+      color: #3D3630;
+    }
+    .btn-sage { background-color: #6B8E78; color: #FFFFFF; }
+    .btn-sage:hover { background-color: #5A7A66; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 사장님용 상단 헤더 -->
+  <header class="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur border-b border-[#EAE3D9]">
+    <div class="max-w-5xl mx-auto px-3.5 sm:px-4 py-3.5 flex items-center justify-between gap-2">
+      <div class="shrink-0">
+        <div class="flex items-center gap-1.5">
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-[#3D3630] whitespace-nowrap">🛠️ 늘봄화분 관리</h1>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#6B8E78] text-white whitespace-nowrap">CLOUD DB</span>
+        </div>
+        <p class="hidden sm:block text-xs text-[#8C7F73]">모든 기기에서 함께 공유되는 재고 · 카테고리 · 방문수령 관리</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="loadAdminData()" class="px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-[#DDD5C9] hover:bg-[#F2ECE4] cursor-pointer">
+          🔄 새로고침
+        </button>
+        <a href="./index.html" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#EFECE6] text-[#5C5248] hover:bg-[#E4DFD7] transition whitespace-nowrap">
+          손님 화면 →
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 관리 영역 -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8 space-y-8">
+
+    <div id="admin-alert-banner" class="hidden bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-2xl text-sm"></div>
+
+    <!-- 요약 카드 -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-white p-4 rounded-2xl border border-[#EAE3D9]">
+        <p class="text-xs text-[#8C7F73]">전체 등록 화분</p>
+        <p class="text-2xl font-bold mt-1" id="stat-products">0종</p>
+      </div>
+      <div class="bg-white p-4 rounded-2xl border border-[#EAE3D9]">
+        <p class="text-xs text-[#8C7F73]">입금/확인 대기</p>
+        <p class="text-2xl font-bold mt-1 text-[#C86D51]" id="stat-pending">0건</p>
+      </div>
+      <div class="bg-white p-4 rounded-2xl border border-[#EAE3D9]">
+        <p class="text-xs text-[#8C7F73]">예약확정 / 완료</p>
+        <p class="text-2xl font-bold mt-1 text-[#6B8E78]" id="stat-confirmed">0건</p>
+      </div>
+      <div class="bg-white p-4 rounded-2xl border border-[#EAE3D9]">
+        <p class="text-xs text-[#8C7F73]">매장 직접 방문수령</p>
+        <p class="text-2xl font-bold mt-1 text-[#8B6F4E]" id="stat-pickup">0건</p>
+      </div>
+    </div>
+
+    <!-- 카테고리 추가 & 관리 카드 -->
+    <div class="bg-white p-6 rounded-2xl border border-[#EAE3D9] space-y-4">
+      <div>
+        <h3 class="text-base font-bold">🏷️ 화분 카테고리 추가 & 관리</h3>
+        <p class="text-xs text-[#8C7F73] mt-0.5">새 카테고리를 추가하면 DB에 저장되어 손님 화면 필터 탭과 등록/수정 선택창에 함께 반영됩니다.</p>
+      </div>
+      <form onsubmit="addCategory(event)" class="flex flex-col sm:flex-row gap-2.5">
+        <input
+          type="text"
+          id="new-category-name"
+          placeholder="새 카테고리 이름 (예: 다육이·식재, 선물세트)"
+          required
+          class="flex-1 px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]"
+        />
+        <button type="submit" class="btn-sage px-5 py-2.5 rounded-xl font-semibold text-sm cursor-pointer shrink-0">
+          카테고리 추가
+        </button>
+      </form>
+      <div id="category-chip-list" class="flex items-center gap-2 flex-wrap pt-1"></div>
+    </div>
+
+    <!-- 백업 -->
+    <div class="bg-white p-5 rounded-2xl border border-[#EAE3D9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h3 class="text-sm font-bold">💾 클라우드 데이터 JSON 백업</h3>
+        <p class="text-xs text-[#8C7F73] mt-0.5">현재 DB에 저장된 카테고리와 상품, 주문 내역을 파일로 보관할 수 있습니다.</p>
+      </div>
+      <button type="button" onclick="exportBackupData()" class="px-3.5 py-2 rounded-xl bg-[#F2ECE4] hover:bg-[#E4DFD7] text-xs font-semibold text-[#3D3630] cursor-pointer shrink-0">
+        ⬇️ 백업 파일 저장
+      </button>
+    </div>
+
+    <!-- 연결 링크 & 매장 위치/시간 설정 -->
+    <div class="bg-white p-6 rounded-2xl border border-[#EAE3D9]">
+      <h3 class="text-base font-bold mb-1">🔗 연결 링크 & 매장 안내 설정</h3>
+      <p class="text-xs text-[#8C7F73] mb-4">저장 시 손님 화면(`index.html`)에 바로 반영됩니다.</p>
+      <form onsubmit="saveContactSettings(event)" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-[#6E6359] mb-1">카카오톡 링크</label>
+            <input type="url" id="setting-kakao-url" placeholder="https://open.kakao.com/..." required class="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[#6E6359] mb-1">담당자 전화번호</label>
+            <input type="tel" id="setting-phone" placeholder="010-1234-5678" required class="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[#6E6359] mb-1">유튜브 채널 링크</label>
+            <input type="url" id="setting-youtube-url" placeholder="https://www.youtube.com/..." required class="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-[#6E6359] mb-1">매장 위치(주소)</label>
+            <input type="text" id="setting-address" placeholder="경기도 고양시 일산서구..." required class="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[#6E6359] mb-1">방문 / 영업 시간 안내</label>
+            <input type="text" id="setting-hours" placeholder="매일 11:00 ~ 19:00" required class="w-full px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          </div>
+          <div class="flex items-end">
+            <button type="submit" class="w-full btn-sage rounded-xl font-semibold text-sm py-2.5 cursor-pointer">설정 저장하기</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- 새 화분 등록 폼 -->
+    <div class="bg-white p-6 rounded-2xl border border-[#EAE3D9]">
+      <h3 class="text-base font-bold mb-4">➕ 새 화분 등록하기</h3>
+      <form onsubmit="addProduct(event)" class="space-y-4">
+        <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+          <label for="new-photo" class="w-28 h-28 rounded-2xl border-2 border-dashed border-[#DDD5C9] bg-[#FAF8F5] hover:border-[#6B8E78] flex flex-col items-center justify-center cursor-pointer overflow-hidden shrink-0 transition relative">
+            <img id="photo-preview" src="" alt="미리보기" class="w-full h-full object-cover hidden" />
+            <div id="photo-placeholder" class="text-center p-2">
+              <span class="text-2xl block">📷</span>
+              <span class="text-[11px] text-[#8C7F73] font-medium">사진 선택</span>
+            </div>
+          </label>
+          <input type="file" id="new-photo" accept="image/*" onchange="handlePhotoChange(event)" class="hidden" />
+
+          <div class="flex-1 w-full space-y-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" onclick="document.getElementById('new-photo').click()" class="px-3 py-1.5 rounded-lg bg-[#F2ECE4] hover:bg-[#E4DFD7] text-xs font-semibold text-[#3D3630] cursor-pointer">
+                화분 사진 올리기
+              </button>
+              <button type="button" id="clear-photo-btn" onclick="clearPhoto()" class="px-2.5 py-1.5 rounded-lg text-xs text-red-500 hover:bg-red-50 hidden cursor-pointer">
+                사진 지우기
+              </button>
+            </div>
+            <p class="text-xs text-[#8C7F73]">
+              사진을 올리지 않으면 기본 이모지로 표시돼요. (자동으로 리사이징되어 DB에 저장됩니다)
+            </p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3">
+          <select id="new-category" class="px-3 py-2.5 rounded-xl border border-[#DDD5C9] text-sm bg-white focus:outline-none focus:border-[#6B8E78]"></select>
+          <input type="text" id="new-name" placeholder="화분 이름 (예: 병아리 화분)" required class="px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          <input type="number" id="new-price" placeholder="가격 (원)" required min="0" class="px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          <input type="number" id="new-stock" placeholder="초기 재고 수량" required min="1" class="px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          <input type="text" id="new-desc" placeholder="상세 설명 (예: 지름 8cm)" class="px-3.5 py-2.5 rounded-xl border border-[#DDD5C9] text-sm focus:outline-none focus:border-[#6B8E78]" />
+          <button type="submit" class="btn-sage rounded-xl font-semibold text-sm py-2.5 cursor-pointer">등록하기</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 실시간 재고 & 상품 관리 테이블 -->
+    <div class="bg-white p-6 rounded-2xl border border-[#EAE3D9] space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold">📦 실시간 화분 재고 & 상품 관리</h3>
+          <p class="text-xs text-[#8C7F73] mt-0.5">+ / - 버튼으로 재고를 조정하거나 [수정]에서 입고 수량을 입력할 수 있습니다.</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <select id="admin-category-filter" onchange="renderAdmin()" class="px-3 py-2 rounded-xl border border-[#DDD5C9] text-xs font-semibold bg-[#FAF8F5]"></select>
+          <input
+            type="text"
+            id="admin-product-search"
+            oninput="renderAdmin()"
+            placeholder="화분명 검색..."
+            class="px-3 py-2 rounded-xl border border-[#DDD5C9] text-xs bg-[#FAF8F5] focus:outline-none focus:border-[#6B8E78]"
+          />
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="text-xs text-[#8C7F73] border-b border-[#EAE3D9]">
+            <tr>
+              <th class="pb-3">화분명 / 카테고리</th>
+              <th class="pb-3">가격</th>
+              <th class="pb-3">현재 재고</th>
+              <th class="pb-3 text-right">재고 / 상품 관리</th>
+            </tr>
+          </thead>
+          <tbody id="admin-product-list" class="divide-y divide-[#F2ECE4]"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 접수된 예약 & 주문 내역 -->
+    <div class="bg-white p-6 rounded-2xl border border-[#EAE3D9]">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+        <div>
+          <h3 class="text-base font-bold">📋 접수된 예약 & 주문 내역</h3>
+          <p class="text-xs text-[#6B8E78] font-medium mt-0.5">※ [예약확정] 버튼을 누르면 해당 수량만큼 재고가 차감되며, [취소] 시 재고가 자동 복구됩니다.</p>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" onclick="setOrderFilter('ALL')" data-filter="ALL" class="order-filter-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-[#3D3630] text-white cursor-pointer">전체</button>
+          <button type="button" onclick="setOrderFilter('PICKUP')" data-filter="PICKUP" class="order-filter-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F2ECE4] text-[#5C5248] cursor-pointer">🏪 직접 방문수령만</button>
+          <button type="button" onclick="setOrderFilter('PENDING')" data-filter="PENDING" class="order-filter-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F2ECE4] text-[#5C5248] cursor-pointer">🟡 대기중만</button>
+        </div>
+      </div>
+      <div id="admin-order-list" class="space-y-3"></div>
+    </div>
+
+  </main>
+
+  <!-- 화분 수정 모달 -->
+  <div id="edit-product-modal" class="fixed inset-0 z-50 bg-black/50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold">✏️ 화분 정보 수정</h3>
+        <button type="button" onclick="closeEditProductModal()" class="text-[#8C7F73] hover:text-black text-xl cursor-pointer">&times;</button>
+      </div>
+
+      <form onsubmit="saveEditedProduct(event)" class="space-y-3">
+        <input type="hidden" id="edit-id" />
+
+        <div class="flex items-center gap-3">
+          <div id="edit-photo-preview-box" class="w-20 h-20 rounded-2xl bg-[#F5F0E8] border border-[#DDD5C9] flex items-center justify-center overflow-hidden shrink-0"></div>
+          <div class="space-y-1.5">
+            <input type="file" id="edit-photo-input" accept="image/*" onchange="handleEditPhotoChange(event)" class="hidden" />
+            <button type="button" onclick="document.getElementById('edit-photo-input').click()" class="px-3 py-1.5 rounded-lg bg-[#F2ECE4] hover:bg-[#E4DFD7] text-xs font-semibold cursor-pointer">
+              사진 변경하기
+            </button>
+            <button type="button" onclick="removeEditPhoto()" class="px-2.5 py-1.5 rounded-lg text-xs text-red-500 hover:bg-red-50 cursor-pointer">
+              사진 제거(이모지 사용)
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-[#6E6359] mb-1">카테고리 *</label>
+          <select id="edit-category" class="w-full px-3.5 py-2 rounded-xl border border-[#DDD5C9] text-sm bg-white"></select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-[#6E6359] mb-1">화분 이름 *</label>
+          <input type="text" id="edit-name" required class="w-full px-3.5 py-2 rounded-xl border border-[#DDD5C9] text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-semibold text-[#6E6359] mb-1">가격 (원) *</label>
+            <input type="number" id="edit-price" required min="0" class="w-full px-3.5 py-2 rounded-xl border border-[#DDD5C9] text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-[#6E6359] mb-1">현재 재고 *</label>
+            <input type="number" id="edit-stock" required min="0" class="w-full px-3.5 py-2 rounded-xl border border-[#DDD5C9] text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-[#6E6359] mb-1">상세 설명</label>
+          <textarea id="edit-desc" rows="3" class="w-full px-3.5 py-2 rounded-xl border border-[#DDD5C9] text-sm"></textarea>
+        </div>
+
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closeEditProductModal()" class="w-1/3 py-2.5 rounded-xl font-semibold text-sm bg-[#F2ECE4] cursor-pointer">취소</button>
+          <button type="submit" class="w-2/3 btn-sage py-2.5 rounded-xl font-bold text-sm cursor-pointer">수정 저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://gdwuctvkzlvzwimhbnsi.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_mAmfwYnH2cDPOqla676AJQ_PSLTEo3o';
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const defaultCategories = ['동물·캐릭터', '꽃·토기', '소품·오브제', '현무암·콩분'];
+    const defaultContact = {
+      kakaoUrl: 'https://open.kakao.com/',
+      phone: '010-1234-5678',
+      youtubeUrl: 'https://www.youtube.com/',
+      address: '경기도 고양시 일산서구 (방문 전 연락 부탁드려요)',
+      hours: '매일 11:00 ~ 19:00 (방문 시간 협의 가능)'
+    };
+
+    let categories = [...defaultCategories];
+    let products = [];
+    let orders = [];
+    let contactInfo = { ...defaultContact };
+    let uploadedImageData = '';
+    let editingImageData = '';
+    let orderFilter = 'ALL';
+
+    function isConfirmedStatus(status) {
+      return status === '예약확정' || status === '수령/발송완료';
+    }
+
+    function renderThumb(product, sizeClass = 'text-xl') {
+      if (product.image) {
+        return `<img src="${product.image}" alt="${product.name}" class="w-full h-full object-cover" />`;
+      }
+      return `<span class="${sizeClass}">${product.emoji || '🪴'}</span>`;
+    }
+
+    function resizeImageToDataUrl(file, maxWidth = 700, quality = 0.78) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            if (width > maxWidth) {
+              height = Math.round((height * maxWidth) / width);
+              width = maxWidth;
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = reject;
+          img.src = event.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handlePhotoChange(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        uploadedImageData = await resizeImageToDataUrl(file);
+        const preview = document.getElementById('photo-preview');
+        const placeholder = document.getElementById('photo-placeholder');
+        const clearBtn = document.getElementById('clear-photo-btn');
+        preview.src = uploadedImageData;
+        preview.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+        clearBtn.classList.remove('hidden');
+      } catch (err) {
+        alert('이미지를 불러오는 중 문제가 생겼어요.');
+      }
+    }
+
+    function clearPhoto() {
+      uploadedImageData = '';
+      document.getElementById('new-photo').value = '';
+      document.getElementById('photo-preview').src = '';
+      document.getElementById('photo-preview').classList.add('hidden');
+      document.getElementById('photo-placeholder').classList.remove('hidden');
+      document.getElementById('clear-photo-btn').classList.add('hidden');
+    }
+
+    async function loadAdminData() {
+      const banner = document.getElementById('admin-alert-banner');
+      banner.classList.add('hidden');
+
+      const [catRes, prodRes, orderRes, settingRes] = await Promise.all([
+        sb.from('categories').select('*').order('sort_order', { ascending: true }).order('id', { ascending: true }),
+        sb.from('products').select('*').order('id', { ascending: false }),
+        sb.from('orders').select('*').order('created_at', { ascending: false }),
+        sb.from('shop_settings').select('*').eq('id', 1).maybeSingle()
+      ]);
+
+      if (prodRes.error || orderRes.error) {
+        alert('데이터 조회 실패: ' + (prodRes.error?.message || orderRes.error?.message));
+        return;
+      }
+
+      if (catRes.data && catRes.data.length > 0) {
+        categories = catRes.data.map(c => c.name);
+      }
+      products = prodRes.data || [];
+      orders = orderRes.data || [];
+
+      if (settingRes.data) {
+        contactInfo = {
+          kakaoUrl: settingRes.data.kakao_url || defaultContact.kakaoUrl,
+          phone: settingRes.data.phone || defaultContact.phone,
+          youtubeUrl: settingRes.data.youtube_url || defaultContact.youtubeUrl,
+          address: settingRes.data.address || defaultContact.address,
+          hours: settingRes.data.hours || defaultContact.hours
+        };
+      }
+
+      renderAdmin();
+    }
+
+    async function addCategory(e) {
+      e.preventDefault();
+      const input = document.getElementById('new-category-name');
+      const name = input.value.trim();
+      if (!name) return;
+      if (categories.includes(name)) {
+        alert('이미 등록된 카테고리입니다.');
+        return;
+      }
+
+      const { error } = await sb.from('categories').insert([{ name, sort_order: categories.length + 1 }]);
+      if (error) {
+        alert('카테고리 추가 실패: ' + error.message);
+        return;
+      }
+      input.value = '';
+      await loadAdminData();
+    }
+
+    async function deleteCategory(catName) {
+      if (categories.length <= 1) {
+        alert('최소 1개 이상의 카테고리가 필요합니다.');
+        return;
+      }
+      if (!confirm(`[${catName}] 카테고리를 삭제할까요?`)) return;
+
+      const fallback = categories.find(c => c !== catName) || '기타';
+      await sb.from('products').update({ category: fallback }).eq('category', catName);
+      const { error } = await sb.from('categories').delete().eq('name', catName);
+      if (error) {
+        alert('카테고리 삭제 실패: ' + error.message);
+        return;
+      }
+      await loadAdminData();
+    }
+
+    function renderCategorySelects() {
+      const newCatSelect = document.getElementById('new-category');
+      const prevNewCat = newCatSelect.value;
+      newCatSelect.innerHTML = categories.map(c => `<option value="${c}">${c}</option>`).join('');
+      if (categories.includes(prevNewCat)) newCatSelect.value = prevNewCat;
+
+      const filterSelect = document.getElementById('admin-category-filter');
+      const prevFilter = filterSelect.value || '전체';
+      filterSelect.innerHTML = `<option value="전체">카테고리: 전체</option>` + categories.map(c => `<option value="${c}">${c}</option>`).join('');
+      filterSelect.value = (prevFilter === '전체' || categories.includes(prevFilter)) ? prevFilter : '전체';
+
+      const editSelect = document.getElementById('edit-category');
+      const prevEditCat = editSelect.value;
+      editSelect.innerHTML = categories.map(c => `<option value="${c}">${c}</option>`).join('');
+      if (categories.includes(prevEditCat)) editSelect.value = prevEditCat;
+
+      document.getElementById('category-chip-list').innerHTML = categories.map(c => `
+        <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-[#F2ECE4] text-[#3D3630]">
+          <span>${c}</span>
+          ${categories.length > 1 ? `<button type="button" onclick="deleteCategory('${c}')" title="삭제" class="text-[#8C7F73] hover:text-red-500 cursor-pointer">&times;</button>` : ''}
+        </span>
+      `).join('');
+    }
+
+    async function saveContactSettings(e) {
+      e.preventDefault();
+      const nextContact = {
+        id: 1,
+        kakao_url: document.getElementById('setting-kakao-url').value.trim(),
+        phone: document.getElementById('setting-phone').value.trim(),
+        youtube_url: document.getElementById('setting-youtube-url').value.trim(),
+        address: document.getElementById('setting-address').value.trim(),
+        hours: document.getElementById('setting-hours').value.trim()
+      };
+
+      const { error } = await sb.from('shop_settings').upsert(nextContact);
+      if (error) {
+        alert('설정 저장 실패: ' + error.message);
+        return;
+      }
+      await loadAdminData();
+      alert('연결 링크 및 매장 안내 정보가 DB에 저장되었습니다!');
+    }
+
+    async function addProduct(e) {
+      e.preventDefault();
+      const payload = {
+        name: document.getElementById('new-name').value.trim(),
+        category: document.getElementById('new-category').value || categories[0],
+        price: Number(document.getElementById('new-price').value),
+        stock: Number(document.getElementById('new-stock').value),
+        description: document.getElementById('new-desc').value.trim() || '늘봄화분에서 준비한 예쁜 화분입니다.',
+        emoji: '🪴',
+        image: uploadedImageData
+      };
+
+      const { error } = await sb.from('products').insert([payload]);
+      if (error) {
+        alert('화분 등록 실패: ' + error.message);
+        return;
+      }
+      e.target.reset();
+      clearPhoto();
+      await loadAdminData();
+    }
+
+    function openEditProductModal(id) {
+      const p = products.find(prod => prod.id === id);
+      if (!p) return;
+      renderCategorySelects();
+      editingImageData = p.image || '';
+      document.getElementById('edit-id').value = p.id;
+      document.getElementById('edit-category').value = p.category || categories[0];
+      document.getElementById('edit-name').value = p.name;
+      document.getElementById('edit-price').value = p.price;
+      document.getElementById('edit-stock').value = p.stock;
+      document.getElementById('edit-desc').value = p.description || '';
+      document.getElementById('edit-photo-preview-box').innerHTML = renderThumb({ ...p, image: editingImageData }, 'text-3xl');
+
+      const modal = document.getElementById('edit-product-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeEditProductModal() {
+      const modal = document.getElementById('edit-product-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function handleEditPhotoChange(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        editingImageData = await resizeImageToDataUrl(file);
+        document.getElementById('edit-photo-preview-box').innerHTML = `<img src="${editingImageData}" class="w-full h-full object-cover" />`;
+      } catch (err) {
+        alert('사진을 불러오지 못했습니다.');
+      }
+    }
+
+    function removeEditPhoto() {
+      editingImageData = '';
+      const id = Number(document.getElementById('edit-id').value);
+      const p = products.find(prod => prod.id === id);
+      document.getElementById('edit-photo-preview-box').innerHTML = `<span class="text-3xl">${p?.emoji || '🪴'}</span>`;
+    }
+
+    async function saveEditedProduct(e) {
+      e.preventDefault();
+      const id = Number(document.getElementById('edit-id').value);
+      const updates = {
+        category: document.getElementById('edit-category').value,
+        name: document.getElementById('edit-name').value.trim(),
+        price: Number(document.getElementById('edit-price').value),
+        stock: Number(document.getElementById('edit-stock').value),
+        description: document.getElementById('edit-desc').value.trim(),
+        image: editingImageData
+      };
+
+      const { error } = await sb.from('products').update(updates).eq('id', id);
+      if (error) {
+        alert('수정 실패: ' + error.message);
+        return;
+      }
+      closeEditProductModal();
+      await loadAdminData();
+    }
+
+    async function deleteProduct(id) {
+      const p = products.find(prod => prod.id === id);
+      if (!p) return;
+      if (!confirm(`[${p.name}] 화분을 목록에서 삭제할까요?`)) return;
+
+      const { error } = await sb.from('products').delete().eq('id', id);
+      if (error) {
+        alert('삭제 실패: ' + error.message);
+        return;
+      }
+      await loadAdminData();
+    }
+
+    async function adjustStock(id, delta) {
+      const p = products.find(prod => prod.id === id);
+      if (!p) return;
+      const nextStock = Math.max(0, p.stock + delta);
+      const { error } = await sb.from('products').update({ stock: nextStock }).eq('id', id);
+      if (error) {
+        alert('재고 조정 실패: ' + error.message);
+        return;
+      }
+      await loadAdminData();
+    }
+
+    async function changeOrderStatus(orderId, newStatus) {
+      const order = orders.find(o => o.id === orderId);
+      if (!order) return;
+
+      const prevStatus = order.status;
+      const wasConfirmed = isConfirmedStatus(prevStatus);
+      const willBeConfirmed = isConfirmedStatus(newStatus);
+      let nextStockDeducted = Boolean(order.stock_deducted);
+
+      const { data: latestProducts } = await sb.from('products').select('*');
+      if (latestProducts) products = latestProducts;
+
+      if (!wasConfirmed && willBeConfirmed && !nextStockDeducted) {
+        const itemsToDeduct = order.line_items || [];
+        for (const li of itemsToDeduct) {
+          const prod = products.find(p => p.id === li.productId);
+          if (!prod || prod.stock < li.qty) {
+            alert(`[${li.name}] 재고가 부족해 예약확정 처리할 수 없습니다. (현재 재고: ${prod?.stock ?? 0}개)`);
+            return;
+          }
+        }
+        for (const li of itemsToDeduct) {
+          const prod = products.find(p => p.id === li.productId);
+          if (prod) {
+            await sb.from('products').update({ stock: prod.stock - li.qty }).eq('id', prod.id);
+          }
+        }
+        nextStockDeducted = true;
+      }
+
+      if (wasConfirmed && !willBeConfirmed && nextStockDeducted) {
+        const itemsToRestore = order.line_items || [];
+        for (const li of itemsToRestore) {
+          const prod = products.find(p => p.id === li.productId);
+          if (prod) {
+            await sb.from('products').update({ stock: prod.stock + li.qty }).eq('id', prod.id);
+          }
+        }
+        nextStockDeducted = false;
+      }
+
+      const { error } = await sb
+        .from('orders')
+        .update({ status: newStatus, stock_deducted: nextStockDeducted })
+        .eq('id', orderId);
+
+      if (error) {
+        alert('상태 변경 실패: ' + error.message);
+        return;
+      }
+      await loadAdminData();
+    }
+
+    async function deleteOrder(orderId) {
+      const order = orders.find(o => o.id === orderId);
+      if (!order) return;
+      if (!confirm(`주문번호 [${order.id}] 내역을 삭제할까요?${order.stock_deducted ? '\n(차감되었던 재고는 자동으로 복구됩니다)' : ''}`)) return;
+
+      if (order.stock_deducted && order.line_items) {
+        for (const li of order.line_items) {
+          const prod = products.find(p => p.id === li.productId);
+          if (prod) {
+            await sb.from('products').update({ stock: prod.stock + li.qty }).eq('id', prod.id);
+          }
+        }
+      }
+
+      const { error } = await sb.from('orders').delete().eq('id', orderId);
+      if (error) {
+        alert('삭제 실패: ' + error.message);
+        return;
+      }
+      await loadAdminData();
+    }
+
+    function setOrderFilter(filter) {
+      orderFilter = filter;
+      document.querySelectorAll('.order-filter-btn').forEach(btn => {
+        const active = btn.dataset.filter === filter;
+        btn.className = active
+          ? 'order-filter-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-[#3D3630] text-white cursor-pointer'
+          : 'order-filter-btn px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F2ECE4] text-[#5C5248] hover:bg-[#E4DFD7] cursor-pointer';
+      });
+      renderOrders();
+    }
+
+    function exportBackupData() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        categories,
+        products,
+        orders,
+        contactInfo
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `늘봄화분_클라우드백업_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function renderAdmin() {
+      renderCategorySelects();
+
+      document.getElementById('setting-kakao-url').value = contactInfo.kakaoUrl || '';
+      document.getElementById('setting-phone').value = contactInfo.phone || '';
+      document.getElementById('setting-youtube-url').value = contactInfo.youtubeUrl || '';
+      document.getElementById('setting-address').value = contactInfo.address || '';
+      document.getElementById('setting-hours').value = contactInfo.hours || '';
+
+      const pendingCount = orders.filter(o => o.status === '입금대기').length;
+      const confirmedCount = orders.filter(o => isConfirmedStatus(o.status)).length;
+      const pickupCount = orders.filter(o => o.is_direct_pickup && o.status !== '예약취소').length;
+
+      document.getElementById('stat-products').innerText = products.length + '종';
+      document.getElementById('stat-pending').innerText = pendingCount + '건';
+      document.getElementById('stat-confirmed').innerText = confirmedCount + '건';
+      document.getElementById('stat-pickup').innerText = pickupCount + '건';
+
+      const adminCatFilter = document.getElementById('admin-category-filter').value;
+      const adminSearchKw = document.getElementById('admin-product-search').value.trim().toLowerCase();
+
+      const filteredAdminProducts = products.filter(p => {
+        const prodCat = p.category || categories[0] || '기타';
+        const matchCat = adminCatFilter === '전체' || prodCat === adminCatFilter;
+        const matchKw = !adminSearchKw || p.name.toLowerCase().includes(adminSearchKw) || (p.description || '').toLowerCase().includes(adminSearchKw);
+        return matchCat && matchKw;
+      });
+
+      const tbody = document.getElementById('admin-product-list');
+      if (filteredAdminProducts.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-xs text-[#8C7F73]">조건에 맞는 화분이 없습니다.</td></tr>`;
+      } else {
+        tbody.innerHTML = filteredAdminProducts.map(p => `
+          <tr>
+            <td class="py-3 font-medium">
+              <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-lg bg-[#F5F0E8] flex items-center justify-center overflow-hidden shrink-0">
+                  ${renderThumb(p, 'text-xl')}
+                </div>
+                <div>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F2ECE4] text-[#6E6359]">${p.category || categories[0]}</span>
+                    <p class="font-semibold">${p.name}</p>
+                  </div>
+                  <p class="text-[11px] text-[#8C7F73] line-clamp-1 mt-0.5">${p.description || ''}</p>
+                </div>
+              </div>
+            </td>
+            <td class="py-3 whitespace-nowrap">${p.price.toLocaleString()}원</td>
+            <td class="py-3 whitespace-nowrap">
+              <span class="font-bold ${p.stock === 0 ? 'text-red-500' : 'text-[#6B8E78]'}">${p.stock}개</span>
+            </td>
+            <td class="py-3 text-right whitespace-nowrap space-x-1">
+              <button type="button" onclick="adjustStock(${p.id}, -1)" title="재고 1 감소" class="w-7 h-7 rounded-lg bg-[#F2ECE4] hover:bg-[#E4DFD7] font-bold cursor-pointer">-</button>
+              <button type="button" onclick="adjustStock(${p.id}, 1)" title="재고 1 증가" class="w-7 h-7 rounded-lg bg-[#F2ECE4] hover:bg-[#E4DFD7] font-bold cursor-pointer">+</button>
+              <button type="button" onclick="openEditProductModal(${p.id})" class="px-2.5 py-1 rounded-lg bg-[#EEF5F0] text-[#4C7059] hover:bg-[#DCECE1] text-xs font-semibold cursor-pointer">수정</button>
+              <button type="button" onclick="deleteProduct(${p.id})" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 text-xs font-semibold cursor-pointer">삭제</button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      renderOrders();
+    }
+
+    function renderOrders() {
+      const orderContainer = document.getElementById('admin-order-list');
+      let filtered = orders;
+      if (orderFilter === 'PICKUP') {
+        filtered = orders.filter(o => o.is_direct_pickup);
+      } else if (orderFilter === 'PENDING') {
+        filtered = orders.filter(o => o.status === '입금대기');
+      }
+
+      if (filtered.length === 0) {
+        orderContainer.innerHTML = `<p class="text-sm text-[#8C7F73] text-center py-6">해당 조건의 예약/주문 내역이 없습니다.</p>`;
+        return;
+      }
+
+      orderContainer.innerHTML = filtered.map(o => {
+        const isCancelled = o.status === '예약취소';
+        const isConfirmed = isConfirmedStatus(o.status);
+
+        const statusBadge =
+          o.status === '입금대기'
+            ? `<span class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">🟡 입금/확인 대기</span>`
+            : o.status === '예약확정'
+            ? `<span class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">🟢 예약확정</span>`
+            : o.status === '수령/발송완료'
+            ? `<span class="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">✅ 수령/발송완료</span>`
+            : `<span class="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-200 text-gray-600">❌ 예약취소</span>`;
+
+        const pickupInfoBadge = o.is_direct_pickup
+          ? `<span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#F3E9DC] text-[#7A5630]">🏪 직접 방문수령 · ${o.pickup_date || ''} ${o.pickup_time || ''}</span>`
+          : `<span class="text-xs px-2 py-0.5 rounded bg-white border border-[#DDD5C9] text-[#6E6359]">📦 택배 배송</span>`;
+
+        return `
+          <div class="p-4 rounded-2xl bg-[#FAF8F5] border border-[#EAE3D9] flex flex-col md:flex-row md:items-center justify-between gap-4 ${isCancelled ? 'opacity-65' : ''}">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-bold text-[#8C7F73]">${o.id}</span>
+                <span class="font-bold text-sm">${o.customer} (${o.phone})</span>
+                ${statusBadge}
+                ${pickupInfoBadge}
+                ${o.stock_deducted
+                  ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-[#EEF5F0] text-[#4C7059] font-semibold">재고 차감됨</span>`
+                  : `<span class="text-[11px] px-2 py-0.5 rounded-full bg-[#FFF4EE] text-[#C86D51] font-semibold">재고 미차감</span>`}
+              </div>
+              <p class="text-sm font-medium">${o.items_text} · <span class="text-[#C86D51] font-bold">${o.total.toLocaleString()}원</span></p>
+              <p class="text-xs text-[#8C7F73]">접수: ${o.created_at_label || ''} ${o.memo ? `| 메모: ${o.memo}` : ''}</p>
+            </div>
+
+            <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+              ${!isConfirmed && !isCancelled ? `
+                <button type="button" onclick="changeOrderStatus('${o.id}', '예약확정')" class="px-3.5 py-2 rounded-xl btn-sage text-xs font-bold cursor-pointer shadow-sm">
+                  ✓ 예약확정 (재고차감)
+                </button>
+              ` : ''}
+              ${o.status === '예약확정' ? `
+                <button type="button" onclick="changeOrderStatus('${o.id}', '수령/발송완료')" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">
+                  수령/발송완료
+                </button>
+              ` : ''}
+              ${!isCancelled ? `
+                <button type="button" onclick="changeOrderStatus('${o.id}', '예약취소')" class="px-3 py-2 rounded-xl bg-white border border-[#DDD5C9] hover:bg-red-50 hover:text-red-600 text-xs font-semibold cursor-pointer">
+                  취소
+                </button>
+              ` : `
+                <button type="button" onclick="changeOrderStatus('${o.id}', '입금대기')" class="px-3 py-2 rounded-xl bg-white border border-[#DDD5C9] hover:bg-[#F2ECE4] text-xs font-semibold cursor-pointer">
+                  대기로 복원
+                </button>
+              `}
+              <button type="button" onclick="deleteOrder('${o.id}')" title="내역 삭제" class="px-2.5 py-2 rounded-xl text-xs text-[#8C7F73] hover:text-red-600 cursor-pointer">
+                삭제
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    loadAdminData();
+  </script>
+</body>
+</html>
